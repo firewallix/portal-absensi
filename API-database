@@ -1,0 +1,65 @@
+function doPost(e) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheetData = ss.getSheetByName("Sheet1");
+    var sheetKamus = ss.getSheetByName("KAMUS");
+    
+    var rawData = JSON.parse(e.postData.contents);
+    var tokenQR = rawData.nama; 
+    var deviceID = rawData.deviceID;
+    
+    // 🔥 INI OBATNYA: Nangkep tulisan "Masuk" atau "Pulang" dari HP
+    var statusDariHP = rawData.status; 
+    
+    // --- FITUR ENKRIPSI: VALIDASI KE KAMUS INTEL ---
+    var dataKamus = sheetKamus.getRange(2, 1, sheetKamus.getLastRow(), 2).getValues();
+    var namaAsli = "";
+    
+    for (var i = 0; i < dataKamus.length; i++) {
+      if (dataKamus[i][0] == tokenQR) {
+        namaAsli = dataKamus[i][1]; 
+        break;
+      }
+    }
+    
+    if (namaAsli == "") {
+      return ContentService.createTextOutput(JSON.stringify({
+        "result": "error",
+        "message": "QR TIDAK TERDAFTAR! Hubungi Admin TU."
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    // --- WAKTU ---
+    var dateObj = new Date();
+    var timeZone = "Asia/Jakarta";
+    var tanggalFix = Utilities.formatDate(dateObj, timeZone, "dd/MM/yyyy");
+    var jamFix = Utilities.formatDate(dateObj, timeZone, "HH:mm:ss");
+    var timestampUrut = dateObj.getTime();
+
+    // --- ANTI SPAM 5 MENIT ---
+    var lastRow = sheetData.getLastRow();
+    if (lastRow > 1) {
+      var dataLog = sheetData.getRange(2, 6, lastRow - 1, 2).getValues(); 
+      for (var j = dataLog.length - 1; j >= 0; j--) {
+        if (dataLog[j][0] == deviceID && (timestampUrut - dataLog[j][1]) / 60000 < 5) {
+          return ContentService.createTextOutput(JSON.stringify({
+            "result": "error",
+            "message": "Sabar! Tunggu 5 menit untuk absen lagi."
+          })).setMimeType(ContentService.MimeType.JSON);
+        }
+      }
+    }
+
+    // --- SIMPAN KE SHEET 1 ---
+    // Perhatikan: "Hadir" sudah diganti jadi statusDariHP
+    sheetData.appendRow([tanggalFix, jamFix, namaAsli, statusDariHP, Math.round(rawData.jarak) + "m", deviceID, timestampUrut]);
+    
+    return ContentService.createTextOutput(JSON.stringify({
+      "result": "success",
+      "message": statusDariHP + " Berhasil: " + namaAsli // Respon di HP juga ikutan berubah (Misal: "Pulang Berhasil: Yandra")
+    })).setMimeType(ContentService.MimeType.JSON);
+    
+  } catch (f) {
+    return ContentService.createTextOutput(JSON.stringify({"result":"error","message":"Server Sibuk!"})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
